@@ -74,9 +74,11 @@ endif
 ifeq ($(BUILDENV),windows)
 COMPILER=owwin
 TEST_F=type >nul 2>nul
+TOUCH=wtouch
 else
 COMPILER=owlinux
 TEST_F=test -f
+TOUCH=touch
 ifndef WATCOM
   WATCOM=$(HOME)/watcom
   PATH:=$(WATCOM)/binl:$(PATH)
@@ -87,8 +89,17 @@ XCPU ?= 86
 XFAT ?= 32
 #XUPX=upx --8086 --best
 XNASM ?= nasm
+ifeq ($(COMPILER),gcc)
+MAKE=make
+MAKEADJUST=for i in utils lib drivers boot sys kernel setver; do sed 's@!include "\(.*\)"@include ../mkfiles/gcc.mak@' < $$i/makefile > $$i/GNUmakefile; done
+MAKEREMOVE=for i in utils lib drivers boot sys kernel setver; do rm -f $$i/GNUmakefile; done
+XLINK=ia16-elf-gcc
+else
 MAKE=wmake -ms -h -e
+MAKEADJUST=
+MAKEREMOVE=
 XLINK=wlink
+endif
 #ALLCFLAGS=-DDEBUG
 
 -include config.mak
@@ -97,12 +108,14 @@ ifdef XUPX
 endif
 
 all:
+	$(MAKEADJUST)
 	cd utils && $(MAKE) -f makefile.wc production
-	cd lib && ( $(TEST_F) libm.lib || wtouch libm.lib )
+	cd lib && ( $(TEST_F) libm.lib || $(TOUCH) libm.lib )
 	cd drivers && $(MAKE) -f makefile.wc  production
 	cd boot && $(MAKE) -f makefile.wc  production
 	cd sys && $(MAKE) -f makefile.wc  production
 	cd kernel && $(MAKE) -f makefile.wc  production
+#	cd setver && $(MAKE) -f makefile.wc  production
 	$(MAKEREMOVE)
 
 clean:
@@ -113,6 +126,7 @@ clean:
 	cd boot && $(MAKE) -f makefile.wc  clean
 	cd sys && $(MAKE) -f makefile.wc  clean
 	cd kernel && $(MAKE) -f makefile.wc  clean
+#	cd setver && $(MAKE) -f makefile.wc  clean
 	$(MAKEREMOVE)
 
 clobber:
@@ -123,3 +137,5 @@ clobber:
 	cd boot && $(MAKE) -f makefile.wc  clobber
 	cd sys && $(MAKE) -f makefile.wc  clobber
 	cd kernel && $(MAKE) -f makefile.wc  clobber
+#	cd setver && $(MAKE) -f makefile.wc  clobber
+	$(MAKEREMOVE)

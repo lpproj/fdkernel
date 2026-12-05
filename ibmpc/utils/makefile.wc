@@ -5,10 +5,16 @@ SRCD=..$(DIRSEP)..$(DIRSEP)utils$(DIRSEP)
 
 CFLAGS = -I..$(DIRSEP)..$(DIRSEP)hdr
 
-production: patchobj.com exeflat.exe
+production: patchobj.com exeflat.exe upxentry.bin upxdevic.bin
 
 patchobj.com: $(SRCD)patchobj.c
 	$(CLT) $(CFLAGS) $[@
+
+upxentry.bin: ..$(DIRSEP)..$(DIRSEP)utils$(DIRSEP)upxentry.asm
+	$(NASM) -f bin $[@ -o upxentry.bin
+
+upxdevic.bin: ..$(DIRSEP)..$(DIRSEP)utils$(DIRSEP)upxdevic.asm
+	$(NASM) -f bin $[@ -o upxdevic.bin
 
 exeflat.exe: $(SRCD)exeflat.c $(HDRD)exe.h
 	$(CLC) $(CFLAGS) $[@
@@ -19,5 +25,5 @@ clobber: clean
 clean:
 	-$(RM) *.obj *.bak *.crf *.xrf *.map *.lst *.las *.cod *.err status.me
 	-$(RM) *.o
-	-$(RM) exeflat.exe patchobj.com patchobj.exe
+	-$(RM) exeflat.exe patchobj.com patchobj.exe upxentry.bin upxdevic.bin
 
