@@ -46,7 +46,8 @@ STACK_SIZE      equ     384/2           ; stack allocated in words
 %ifidn __OUTPUT_FORMAT__, obj
 ..start:
 %endif
-entry:  
+bootloadunit:		; (byte of short jump re-used)
+entry:
                 jmp short realentry
 
 ;************************************************************       
@@ -56,6 +57,7 @@ entry:
 ;************************************************************       
                 global _LowKernelConfig                                        
 _LowKernelConfig:
+config_signature:
                 db 'CONFIG'             ; constant
                 dw configend-configstart; size of config area
                                         ; to be checked !!!
@@ -72,10 +74,18 @@ BootHarddiskSeconds         db 0        ;
 ; The following VERSION resource must be keep in sync with VERSION.H
 Version_OemID               db 0xFD     ; OEM_ID
 Version_Major               db 2
-Version_Revision            dw 42       ; REVISION_SEQ
+Version_Revision            dw 43       ; REVISION_SEQ
 Version_Release             dw 1        ; 0=release build, >0=svn#
 
+CheckDebugger:		db 0	; 0 = no check, 1 = check, 2 = assume present
 configend:
+kernel_config_size: equ configend - config_signature
+	; must be below-or-equal the size of struct _KernelConfig
+	;  in the file kconfig.h !
+
+		times (32 - 4) - ($ - $$) db 0
+bootloadstack:		dd 0
+
 
 ;************************************************************       
 ; KERNEL CONFIGURATION AREA END
@@ -94,8 +104,20 @@ configend:
 
                 cpu 8086                ; (keep initial entry compatible)
 
+global realentry
 realentry:                              ; execution continues here
+	push cs
+	pop ds
+	xor di, di
+	mov byte [di + bootloadunit - $$], bl
+	push bp
+	mov word [di + bootloadstack - $$], sp
+	mov word [di + bootloadstack + 2 - $$], ss
+	jmp entry_common
 
+
+	times 0C0h - ($ - $$) nop	; magic offset (used by exeflat)
+entry_common:
                 push ax
                 push bx
                 pushf              
@@ -106,13 +128,33 @@ realentry:                              ; execution continues here
                 pop bx
                 pop ax
 
+	push cs
+	pop ds
                 jmp     IGROUP:kernel_start
+
 beyond_entry:   times   256-(beyond_entry-entry) db 0
                                         ; scratch area for data (DOS_PSP)
 _master_env equ $ - 128
 global _master_env
 
 segment INIT_TEXT
+
+%ifdef TEST_FILL_INIT_TEXT
+ %macro step 0
+ %if _LFSR & 1
+  %assign _LFSR (_LFSR >> 1) ^ 0x80200003
+ %else
+  %assign _LFSR (_LFSR >> 1)
+ %endif
+ %endmacro
+
+	align 16
+ %assign _LFSR 1
+ %rep 1024 * 8
+	dd _LFSR
+	step
+ %endrep
+%endif
 
                 extern  _FreeDOSmain
                 extern  _query_cpu
@@ -121,6 +163,7 @@ segment INIT_TEXT
                 ; kernel start-up
                 ;
 kernel_start:
+	cld
 
                 push bx
                 pushf              
@@ -130,10 +173,55 @@ kernel_start:
                 popf
                 pop bx
 
-                mov     ax,I_GROUP
+
+extern _kernel_command_line
+
+		; INP:	ds => entry section, with CONFIG block
+		;		and compressed entry help data
+		;		(actually always used now)
+initialise_command_line_buffer:
+	mov dx, I_GROUP
+	mov es, dx
+
+	mov bl, [bootloadunit]
+	lds si, [bootloadstack]		; -> original ss:sp - 2
+	lea ax, [si + 2]		; ax = original sp
+	mov si, word [si]		; si = original bp
+
+		; Note that the kernel command line buffer in
+		;  the init data segment is pre-initialised to
+		;  hold 0x00 0xFF in the first two bytes. This
+		;  is used to indicate no command line present,
+		;  as opposed to an empty command line which
+		;  will hold 0x00 0x00.
+		; If any of the branches to .none are taken then
+		;  the buffer is not modified so it retains the
+		;  0x00 0xFF contents.
+	cmp si, 114h			; buffer fits below ss:bp ?
+	jb .none			; no -->
+	cmp word [si - 14h], "CL"	; signature passed to us ?
+	jne .none			; no -->
+	lea si, [si - 114h]		; -> command line buffer
+	cmp ax, si			; stack top starts below-or-equal buffer ?
+	ja .none			; no -->
+	mov di, _kernel_command_line	; our buffer
+	mov cx, 255
+	xor ax, ax
+	push di
+	rep movsb		; copy up to 255 bytes
+	stosb			; truncate
+	pop di
+	mov ch, 1		; cx = 256
+	repne scasb		; scan for terminator
+	rep stosb		; clear remainder of buffer
+				; (make sure we do not have 0x00 0xFF
+				;  even if the command line given is
+				;  actually the empty string)
+.none:
+
                 cli
-                mov     ss,ax
-                mov     sp,init_tos
+                mov     ss, dx
+                mov     sp, init_tos
                 int     12h             ; move init text+data to higher memory
                 mov     cl,6
                 shl     ax,cl           ; convert kb to para
@@ -214,11 +302,43 @@ cont:           ; Now set up call frame
                 cpu XCPU
 %endif
                 mov     [_CPULevel], al
-                
-                mov     ax,ss
-                mov     ds,ax
-                mov     es,ax
-                jmp     _FreeDOSmain
+
+initialise_kernel_config:
+extern _InitKernelConfig
+
+	mov ax, ss			; => init data segment
+	mov si, 60h
+	mov ds, si			; => entry section
+	mov si, _LowKernelConfig	; -> our CONFIG block
+	mov es, ax			; => init data segment
+	mov di, _InitKernelConfig	; -> init's CONFIG block buffer
+	mov cx, kernel_config_size / 2	; size that we support
+	rep movsw			; copy it over
+%if kernel_config_size & 1
+	movsb				; allow odd size
+%endif
+	mov ds, ax			; => init data segment
+
+check_debugger_present:
+extern _debugger_present
+
+	mov al, 1			; assume debugger present
+	cmp byte [di - kernel_config_size + (CheckDebugger - config_signature)], 1
+	ja .skip_ints_00_06		; 2 means assume present
+	jb .absent			; 0 means assume absent
+	clc				; 1 means check
+	int3				; break to debugger
+	jc .skip_ints_00_06
+		; The debugger should set CY here to indicate its
+		;  presence. The flag set is checked later to skip
+		;  overwriting the interrupt vectors 00h, 01h, 03h,
+		;  and 06h. This logic is taken from lDOS init.
+.absent:
+	xor ax, ax			; no debugger present
+.skip_ints_00_06:
+	mov byte [_debugger_present], al
+
+           jmp     _FreeDOSmain
 
 %if XCPU != 86
         cpu 8086
@@ -322,14 +442,22 @@ segment _LOWTEXT
                 global _intvec_table
 _intvec_table:  db 10h
                 dd 0
+                ; used by int13 handler and get/set via int 2f/13h
+                global  _BIOSInt13 ; BIOS provided disk handler 
+                global  _UserInt13 ; actual disk handler used by kernel
                 db 13h
-                dd 0
+_BIOSInt13:     dd 0  
                 db 15h
                 dd 0
+                ; used for cleanup on reboot
+                global  _BIOSInt19
                 db 19h
-                dd 0
+_BIOSInt19:     dd 0
                 db 1Bh
                 dd 0
+                ; default to using BIOS provided disk handler
+                db 13h
+_UserInt13:     dd 0 
 
                 ; floppy parameter table
                 global _int1e_table
@@ -408,9 +536,9 @@ _nul_dev:           ; 0022 device chain root
                 db      'NUL     '
                 global  _njoined
 _njoined        db      0               ; 0034 number of joined devices
-                dw      0               ; 0035 DOS 4 pointer to special names (always zero in DOS 5)
+                dw      0               ; 0035 DOS 4 near pointer to special names (always zero in DOS 5) [setver precursor]
                 global  _setverPtr
-_setverPtr      dw      0,0             ; 0037 setver list
+_setverPtr      dw      0,0             ; 0037 setver list (far pointer, set by setver driver)
                 dw      0               ; 003B cs offset for fix a20
                 dw      0               ; 003D psp of last umb exec
                 global _LoL_nbuffers
@@ -482,7 +610,7 @@ _winStartupInfo:
                 dw instance_table,seg instance_table ; array of instance data
 instance_table: ; should include stacks, Win may auto determine SDA region
                 ; we simply include whole DOS data segment
-                dw 0, seg _DATASTART ; [SEG:OFF] address of region's base
+                dw seg _DATASTART, 0 ; [SEG:OFF] address of region's base
                 dw markEndInstanceData wrt seg _DATASTART ; size in bytes
                 dd 0 ; 0 marks end of table
                 dw 0 ; and 0 length for end of instance_table entry
@@ -510,7 +638,9 @@ _winPatchTable: ; returns offsets to various internal variables
 _firstsftt:             
                 dd -1                   ; link to next
                 dw 5                    ; count 
-        
+                times 5*59 db 0         ; reserve space for the 5 sft entries
+                db 0                    ; pad byte so next value on even boundary        
+
 ; Some references seem to indicate that this data should start at 01fbh in
 ; order to maintain 100% MS-DOS compatibility.
                 times (01fbh - ($ - DATASTART)) db 0
