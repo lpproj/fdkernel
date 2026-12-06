@@ -110,7 +110,7 @@ execrh.obj:	$(KSRCD)execrh.asm  $(KSRCD)segs.inc 			$(TARGET_LNK)
 int2f.obj:	$(KSRCD)int2f.asm   $(KSRCD)segs.inc $(HDRD)stacks.inc	$(TARGET_LNK)
 	$(ASSEMBLE)
 
-intr.obj:	$(UKSRCD)intr.asm    $(KSRCD)segs.inc			$(TARGET_LNK)
+intr.obj:	$(KSRCD)intr.asm    $(KSRCD)segs.inc			$(TARGET_LNK)
 	$(ASSEMBLE)
 
 io.obj:		$(UKSRCD)io.asm	    $(KSRCD)segs.inc $(HDRD)stacks.inc   $(TARGET_LNK)

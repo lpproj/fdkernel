@@ -1926,7 +1926,9 @@ struct int2f12regs {
   UWORD callerARG1;             /* used if called from INT2F/12 */
 };
 
+#if !defined(NEC98)
 extern intvec BIOSInt13, UserInt13, BIOSInt19;
+#endif
 
 
 /* WARNING: modifications in `r' are used outside of int2F_12_handler()
@@ -1963,6 +1965,7 @@ VOID ASMCFUNC int2F_12_handler(struct int2f12regs FAR *pr)
     r.BX = size;
     return;
   }
+#if !defined(NEC98)
   else if (r.AH == 0x13) /* set disk interrupt (13h) handler */
   {
     /* set new values for int13h calls, and must return old values */
@@ -1974,6 +1977,7 @@ VOID ASMCFUNC int2F_12_handler(struct int2f12regs FAR *pr)
     r.es = FP_SEG(tmp);  r.BX = FP_OFF(tmp);
     return;
   }
+#endif
   else if (r.AH == 0x16) /* Window/Multitasking hooks */
   {
 #ifdef WIN31SUPPORT  /* See "DOS Internals" or RBIL under DOSMGR for details */

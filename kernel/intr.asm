@@ -202,8 +202,12 @@ detected:
 
 global KEYCHECK
 KEYCHECK:
+%ifdef NEC98
+        xor ax, ax              ; NEC98: just a stub
+%else
         mov ah, 1
         int 16h
+%endif
         ret                
 
 ;; int open(const char *pathname, int flags); 
