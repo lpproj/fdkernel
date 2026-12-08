@@ -356,7 +356,7 @@ void init_LBA_to_CHS(struct CHS *chs, ULONG LBA_address,
 void printCHS(char *title, struct CHS *chs)
 {
   /* has no fixed size for head/sect: is often 1/1 in our context */
-  printf("%s%4u-%u-%u", title, chs->Cylinder, chs->Head, chs->Sector);
+  if (InitKernelConfig.Verbose >= 0) printf("%s%4u-%u-%u", title, chs->Cylinder, chs->Head, chs->Sector);
 }
 
 /*
@@ -434,7 +434,7 @@ VOID CalculateFATData(ddt * pddt, ULONG NumSectors, UBYTE FileSystem)
   else
   { /* FAT16/FAT32 */
     CLUSTER fatlength, maxcl;
-    unsigned long clust, maxclust;
+    unsigned long clust, maxclust, rest;
     unsigned fatentpersec;
     unsigned divisor;
 
@@ -458,7 +458,7 @@ VOID CalculateFATData(ddt * pddt, ULONG NumSectors, UBYTE FileSystem)
       defbpb->bpb_ndirent = 0;
       defbpb->bpb_nreserved = 0x20;
       fatdata = NumSectors - 0x20;
-      fatentpersec = FLOPPY_SEC_SIZE/4;
+      fatentpersec = FLOPPY_SEC_SIZE/4;  /* how many 32bit FAT values fit in a default 512 byte sector */
       maxcl = FAT32MAX;
     }
     else
@@ -473,7 +473,7 @@ VOID CalculateFATData(ddt * pddt, ULONG NumSectors, UBYTE FileSystem)
          max FAT16 size for FreeDOS = 4,293,984,256 bytes = 4GiB-983,040 */
       if (fatdata > 8386688ul)
         fatdata = 8386688ul;
-      fatentpersec = FLOPPY_SEC_SIZE/2;
+      fatentpersec = FLOPPY_SEC_SIZE/2; /* how many 16bit FAT values fit in a default 512 byte sector */
       maxcl = FAT16MAX;
     }
 
@@ -481,9 +481,11 @@ VOID CalculateFATData(ddt * pddt, ULONG NumSectors, UBYTE FileSystem)
     do
     {
       DebugPrintf(("Trying with %d sectors/cluster:\n", defbpb->bpb_nsector));
-      divisor = fatentpersec * defbpb->bpb_nsector + NFAT;
-      fatlength = (CLUSTER)((fatdata + (2 * defbpb->bpb_nsector + divisor - 1))/
-                            divisor);
+      divisor = fatentpersec * defbpb->bpb_nsector + NFAT; /* # of fat entries per cluster + 2 */
+      rest = (unsigned)(fatdata % divisor);
+      fatlength  = (CLUSTER)(fatdata / divisor);
+      fatlength += (CLUSTER)((2 * defbpb->bpb_nsector + divisor + rest - 1) / divisor);
+
       /* Need to calculate number of clusters, since the unused parts of the
        * FATS and data area together could make up space for an additional,
        * not really present cluster. */
@@ -562,7 +564,7 @@ void DosDefinePartition(struct DriveParamS *driveParam,
   pddt->ddt_driveno = driveParam->driveno;
   pddt->ddt_logdriveno = nUnits;
   pddt->ddt_descflags = driveParam->descflags;
-  /* Turn of LBA if not forced and the partition is within 1023 cyls and of the right type */
+  /* Turn off LBA if not forced and the partition is within 1023 cyls and of the right type */
   /* the FileSystem type was internally converted to LBA_xxxx if a non-LBA partition
      above cylinder 1023 was found */
   if (!InitKernelConfig.ForceLBA && !ExtLBAForce && !IsLBAPartition(pEntry->FileSystem))
@@ -629,12 +631,12 @@ void DosDefinePartition(struct DriveParamS *driveParam,
 }
 
 /* Get the parameters of the hard disk */
-STATIC int LBA_Get_Drive_Parameters(int drive, struct DriveParamS *driveParam)
+STATIC int LBA_Get_Drive_Parameters(int drive, struct DriveParamS *driveParam, int firstPass)
 {
   iregs regs;
   struct _bios_LBA_disk_parameterS lba_bios_parameters;
 
-  ExtLBAForce = FALSE;
+  ExtLBAForce = InitKernelConfig.ForceLBA;
 
   memset(driveParam, 0, sizeof *driveParam);
   drive |= 0x80;
@@ -661,12 +663,13 @@ STATIC int LBA_Get_Drive_Parameters(int drive, struct DriveParamS *driveParam)
      if DAP cannot be used, don't use
      LBA
    */
-  if ((regs.c.x & 1) == 0)
+  if (((regs.c.x & 1) == 0) && !ExtLBAForce)
   {
     goto StandardBios;
   }
 
   /* drive supports LBA addressing */
+  if (firstPass && (InitKernelConfig.Verbose >= 1)) printf("Checking for LBA support in BIOS\n");
 
   /* version 1.0, 2.0 have different verify */
   if (regs.a.x < 0x2100)
@@ -693,15 +696,22 @@ STATIC int LBA_Get_Drive_Parameters(int drive, struct DriveParamS *driveParam)
       lba_bios_parameters.sectors > 0xffff ||
       lba_bios_parameters.totalSectHigh != 0)
   {
-    printf("Drive is too large to handle, using only 1st 8 GB\n"
-           " drive %02x heads %lu sectors %lu , total=0x%lx-%08lx\n",
+    if (firstPass) 
+    {
+      printf("Drive is too large to handle, ");
+	  if (ExtLBAForce)
+	    printf("limited to 2TB");
+      else
+	    printf("using CHS, limited to 8GB");
+      printf("\nDrive %02x, heads=%lu, sectors=%lu, total=0x%lx-%08lx\n",
            drive,
            (ULONG) lba_bios_parameters.heads,
            (ULONG) lba_bios_parameters.sectors,
            (ULONG) lba_bios_parameters.totalSect,
            (ULONG) lba_bios_parameters.totalSectHigh);
+    }
 
-    goto StandardBios;
+    if (!ExtLBAForce) goto StandardBios;
   }
 
   driveParam->total_sectors = lba_bios_parameters.totalSect;
@@ -717,14 +727,20 @@ STATIC int LBA_Get_Drive_Parameters(int drive, struct DriveParamS *driveParam)
   }
   
 StandardBios:                  /* old way to get parameters */
+  if (firstPass && (InitKernelConfig.Verbose >= 1)) printf("Retrieving CHS values for drive\n");
 
   regs.a.b.h = 0x08;
   regs.d.b.l = drive;
 
   init_call_intr(0x13, &regs);
 
-  if (regs.flags & 0x01)
+  if (regs.flags & 0x01) 
+  {
+    /* to avoid division by zero later, use some sane defaults */
+    driveParam->chs.Head = 16;
+    driveParam->chs.Sector = 63;
     goto ErrorReturn;
+  }
 
   /* int13h call returns max value, store as count (#) i.e. +1 for 0 based heads & cylinders */
   driveParam->chs.Head = (regs.d.x >> 8) + 1; /* DH = max head value = # of heads - 1 (0-255) */
@@ -735,7 +751,7 @@ StandardBios:                  /* old way to get parameters */
   if (driveParam->chs.Sector == 0) {
     /* happens e.g. with Bochs 1.x if no harddisk defined */
     driveParam->chs.Sector = 63; /* avoid division by zero...! */
-    printf("BIOS reported 0 sectors/track, assuming 63!\n");
+    if (firstPass && (InitKernelConfig.Verbose >= 0)) printf("BIOS reported 0 sectors/track, assuming 63!\n");
   }
 
   if (!(driveParam->descflags & DF_LBA))
@@ -819,10 +835,13 @@ void print_warning_suspect(char *partitionName, UBYTE fs, struct CHS *chs,
 {
   if (!InitKernelConfig.ForceLBA)
   {
-    printf("WARNING: using suspect partition %s FS %02x:", partitionName, fs);
-    printCHS(" with calculated values ", chs);
-    printCHS(" instead of ", pEntry_chs);
-    printf("\n");
+    if (InitKernelConfig.Verbose >= 0) 
+    {
+      printf("WARNING: using suspect partition %s FS %02x:", partitionName, fs);
+      printCHS(" with calculated values ", chs);
+      printCHS(" instead of ", pEntry_chs);
+      printf("\n");
+    }
   }
   memcpy(pEntry_chs, chs, sizeof(struct CHS));
 }
@@ -978,6 +997,7 @@ int Read1LBASector(struct DriveParamS *driveParam, unsigned drive,
 
   for (num_retries = 0; num_retries < N_RETRY; num_retries++)
   {
+	if (InitKernelConfig.Verbose >= 1) printf("retry# %i\n", num_retries);
     regs.d.b.l = drive | 0x80;
     LBA_to_CHS(&chs, LBA_address, driveParam);
     /* Some old "security" software (PROT) traps int13 and assumes non
@@ -989,6 +1009,7 @@ int Read1LBASector(struct DriveParamS *driveParam, unsigned drive,
     if ((driveParam->descflags & DF_LBA) &&
         (InitKernelConfig.ForceLBA || ExtLBAForce || chs.Cylinder > 1023))
     {
+      if (InitKernelConfig.Verbose >= 1) printf("LBA mode\n");
       dap.number_of_blocks = 1;
       dap.buffer_address = buffer;
       dap.block_address_high = 0;       /* clear high part */
@@ -1001,6 +1022,7 @@ int Read1LBASector(struct DriveParamS *driveParam, unsigned drive,
     }
     else
     {                           /* transfer data, using old bios functions */
+      if (InitKernelConfig.Verbose >= 1) printf("CHS mode\n");
       /* avoid overflow at end of track */
 
       if (chs.Cylinder > 1023)
@@ -1029,6 +1051,7 @@ int Read1LBASector(struct DriveParamS *driveParam, unsigned drive,
 /* Load the Partition Tables and get information on all drives */
 int ProcessDisk(int scanType, unsigned drive, int PartitionsToIgnore)
 {
+  /* note: error messages are only printed on first call, where (scanType==SCAN_PRIMARYBOOT) */
 
   struct PartTableEntry PTable[4];
   ULONG RelSectorOffset;
@@ -1043,7 +1066,7 @@ int ProcessDisk(int scanType, unsigned drive, int PartitionsToIgnore)
   /* Get the hard drive parameters and ensure that the drive exists. */
   /* If there was an error accessing the drive, skip that drive. */
 
-  if (!LBA_Get_Drive_Parameters(drive, &driveParam))
+  if (!LBA_Get_Drive_Parameters(drive, &driveParam,(scanType==SCAN_PRIMARYBOOT)))
   {
     printf("can't get drive parameters for drive %02x\n", drive);
     return PartitionsToIgnore;
@@ -1077,7 +1100,7 @@ strange_restart:
     if (++strangeHardwareLoop < 3)
       goto strange_restart;
 
-    printf("illegal partition table - drive %02x sector %lu\n", drive,
+    if (scanType==SCAN_PRIMARYBOOT) printf("illegal partition table - drive %02x sector %lu\n", drive,
            RelSectorOffset);
     return PartitionsToIgnore;
   }
@@ -1318,7 +1341,7 @@ void ReadAllPartitionTables(void)
 
   if (InitKernelConfig.DLASortByDriveNo == 0)
   {
-    /* printf("Drive Letter Assignment - DOS order\n"); */
+    if (InitKernelConfig.Verbose >= 1) printf("Drive Letter Assignment - DOS order\n");
 
     /* Process primary partition table   1 partition only      */
     for (HardDrive = 0; HardDrive < nHardDisk; HardDrive++)
@@ -1347,13 +1370,13 @@ void ReadAllPartitionTables(void)
   {
     UBYTE bootdrv = peekb(0,0x5e0);
 
-    /* printf("Drive Letter Assignment - sorted by drive\n"); */
+    if (InitKernelConfig.Verbose >= 1) printf("Drive Letter Assignment - sorted by drive\n");
 
     /* Process primary partition table   1 partition only      */
     for (HardDrive = 0; HardDrive < nHardDisk; HardDrive++)
     {
       struct DriveParamS driveParam;
-      if (LBA_Get_Drive_Parameters(HardDrive, &driveParam) &&
+      if (LBA_Get_Drive_Parameters(HardDrive, &driveParam, 0) &&
           driveParam.driveno == bootdrv)
       {
         foundPartitions[HardDrive] =
@@ -1381,12 +1404,24 @@ void ReadAllPartitionTables(void)
       ProcessDisk(SCAN_PRIMARY2, HardDrive, foundPartitions[HardDrive]);
     }
   }
+  
+  if (InitKernelConfig.Verbose >= 0)
+  {
+	unsigned foundPartitionsCount = 0;
+    /* Tell user if no valid partitions found on any hard drive     */
+    for (HardDrive = 0; HardDrive < nHardDisk; HardDrive++)
+    {
+      foundPartitionsCount += foundPartitions[HardDrive];
+    }
+	/* printf("Found %i partitions\n", foundPartitionsCount); */
+	if (!foundPartitionsCount) printf("No supported partitions found.\n");
+  }
 }
 
 /* disk initialization: returns number of units */
 COUNT dsk_init()
 {
-  printf(" - InitDisk");
+  if (InitKernelConfig.Verbose >= 0) printf("\nInitDisk\n");
 
 #if defined(DEBUG) && !defined(DOSEMU)
   {

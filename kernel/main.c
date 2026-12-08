@@ -38,7 +38,7 @@ static BYTE *mainRcsId =
 #endif
 
 static char copyright[] =
-    "(C) Copyright 1995-2022 Pasquale J. Villani and The FreeDOS Project.\n"
+    "(C) Copyright 1995-2023 Pasquale J. Villani and The FreeDOS Project.\n"
     "All Rights Reserved. This is free software and comes with ABSOLUTELY NO\n"
     "WARRANTY; you can redistribute it and/or modify it under the terms of the\n"
     "GNU General Public License as published by the Free Software Foundation;\n"
@@ -437,6 +437,17 @@ STATIC VOID FsConfig(VOID)
 
 STATIC VOID signon()
 {
+	if (InitKernelConfig.Verbose < 0) 
+	{
+#ifdef CUSTOM_BRANDING
+        printf("\n\r" CUSTOM_BRANDING "\n\n");
+#else
+        printf("\n\r%S\n\n", MK_FP(FP_SEG(LoL), FP_OFF(LoL->os_release)));
+#endif
+	} else {
+#ifdef CUSTOM_BRANDING
+  printf("\n\r" CUSTOM_BRANDING "\n\n%s", copyright);
+#else
   printf("\r%S"
          "Kernel compatibility %d.%d - "
 #if defined(__BORLANDC__)
@@ -465,6 +476,8 @@ STATIC VOID signon()
   "\n\n%s",
          MK_FP(FP_SEG(LoL), FP_OFF(LoL->os_release)),
          MAJOR_RELEASE, MINOR_RELEASE, copyright);
+#endif
+	}
 }
 
 STATIC void kernel()
