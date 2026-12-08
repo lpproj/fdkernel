@@ -11,22 +11,22 @@ SRCD=..$(DIRSEP)..$(DIRSEP)boot$(DIRSEP)
 production:     fat12com.bin fat16com.bin fat32chs.bin fat32lba.bin oemfat12.bin oemfat16.bin
 
 fat12com.bin:    $(SRCD)boot.asm
-	$(NASM) $(NASMFLAGS_PLATFORM) -dISFAT12 $[@ -l $^*.lst -o $^@
+	$(NASM) $(NASMFLAGS_PLATFORM) $(NASMBOOTFLAGS) -dISFAT12 $[@ -l $^*.lst -o $^@
 
 fat16com.bin:    $(SRCD)boot.asm
-	$(NASM) $(NASMFLAGS_PLATFORM) -dISFAT16 $[@ -l $^*.lst -o $^@
+	$(NASM) $(NASMFLAGS_PLATFORM) $(NASMBOOTFLAGS) -dISFAT16 $[@ -l $^*.lst -o $^@
 
 fat32chs.bin:    $(SRCD)boot32.asm
-	$(NASM) $(NASMFLAGS_PLATFORM) $[@ -l $^*.lst -o $^@
+	$(NASM) $(NASMFLAGS_PLATFORM) $(NASMBOOTFLAGS) $[@ -l $^*.lst -o $^@
 
 fat32lba.bin:    $(SRCD)boot32lb.asm
-	$(NASM) $(NASMFLAGS_PLATFORM) $[@ -l $^*.lst -o $^@
+	$(NASM) $(NASMFLAGS_PLATFORM) $(NASMBOOTFLAGS) $[@ -l $^*.lst -o $^@
 
 oemfat12.bin:   $(SRCD)oemboot.asm
-	$(NASM) $(NASMFLAGS_PLATFORM) -dISFAT12 $[@ -l $^*.lst -o $^@
+	$(NASM) $(NASMFLAGS_PLATFORM) $(NASMBOOTFLAGS) -dISFAT12 $[@ -l $^*.lst -o $^@
 
 oemfat16.bin:   $(SRCD)oemboot.asm
-	$(NASM) $(NASMFLAGS_PLATFORM) -dISFAT16 $[@ -l $^*.lst -o $^@
+	$(NASM) $(NASMFLAGS_PLATFORM) $(NASMBOOTFLAGS) -dISFAT16 $[@ -l $^*.lst -o $^@
 
 clobber:        clean
 		-$(RM) *.bin status.me
