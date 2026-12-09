@@ -8,25 +8,29 @@
 SRCD=..$(DIRSEP)..$(DIRSEP)boot$(DIRSEP)
 #SRCD=.$(DIRSEP)
 
+MAGIC=$(SRCD)magic.mac
+
+NASMFLAGS_PLATFORM=-I$(SRCD) $(NASMFLAGS_PLATFORM)
+
 production:     fat12com.bin fat16com.bin fat32chs.bin fat32lba.bin oemfat12.bin oemfat16.bin
 
-fat12com.bin:    $(SRCD)boot.asm
-	$(NASM) $(NASMFLAGS_PLATFORM) $(NASMBOOTFLAGS) -dISFAT12 $[@ -l $^*.lst -o $^@
+fat12com.bin:    $(SRCD)boot.asm $(MAGIC)
+	$(NASM) -dISFAT12 $(NASMFLAGS_PLATFORM) $(NASMBOOTFLAGS) $[@ -l $^*.lst -o $^@
 
-fat16com.bin:    $(SRCD)boot.asm
-	$(NASM) $(NASMFLAGS_PLATFORM) $(NASMBOOTFLAGS) -dISFAT16 $[@ -l $^*.lst -o $^@
+fat16com.bin:    $(SRCD)boot.asm $(MAGIC)
+	$(NASM) -dISFAT16 $(NASMFLAGS_PLATFORM) $(NASMBOOTFLAGS) $[@ -l $^*.lst -o $^@
 
-fat32chs.bin:    $(SRCD)boot32.asm
+fat32chs.bin:    $(SRCD)boot32.asm $(MAGIC)
 	$(NASM) $(NASMFLAGS_PLATFORM) $(NASMBOOTFLAGS) $[@ -l $^*.lst -o $^@
 
-fat32lba.bin:    $(SRCD)boot32lb.asm
+fat32lba.bin:    $(SRCD)boot32lb.asm $(MAGIC)
 	$(NASM) $(NASMFLAGS_PLATFORM) $(NASMBOOTFLAGS) $[@ -l $^*.lst -o $^@
 
-oemfat12.bin:   $(SRCD)oemboot.asm
-	$(NASM) $(NASMFLAGS_PLATFORM) $(NASMBOOTFLAGS) -dISFAT12 $[@ -l $^*.lst -o $^@
+oemfat12.bin:   $(SRCD)oemboot.asm $(MAGIC)
+	$(NASM) -dISFAT12 $(NASMFLAGS_PLATFORM) $(NASMBOOTFLAGS) $[@ -l $^*.lst -o $^@
 
-oemfat16.bin:   $(SRCD)oemboot.asm
-	$(NASM) $(NASMFLAGS_PLATFORM) $(NASMBOOTFLAGS) -dISFAT16 $[@ -l $^*.lst -o $^@
+oemfat16.bin:   $(SRCD)oemboot.asm $(MAGIC)
+	$(NASM) -dISFAT16 $(NASMFLAGS_PLATFORM) $(NASMBOOTFLAGS) $[@ -l $^*.lst -o $^@
 
 clobber:        clean
 		-$(RM) *.bin status.me
