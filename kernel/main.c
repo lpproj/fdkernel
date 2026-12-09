@@ -106,12 +106,6 @@ VOID ASMCFUNC FreeDOSmain(void)
     drv = 3; /* C: */
   LoL->BootDrive = drv;
 
-  /* init master environment start */
-  *master_env = 0;
-  master_env[1] = 0;
-  master_env[2] = 0;
-  master_env[3] = 0;
-
   /* install DOS API and other interrupt service routines, basic kernel functionality works */
   setup_int_vectors();
 
@@ -178,6 +172,7 @@ STATIC void PSPInit(void)
 
   /* Clear out new psp first                              */
   fmemset(p, 0, sizeof(psp));
+  /* high half is used as environment */
 
   /* initialize all entries and exits                     */
   /* CP/M-like exit point                                 */
@@ -230,9 +225,7 @@ STATIC void PSPInit(void)
   /* p->ps_fcb2.fcb_drive = 0; already set                */
   fmemset(p->ps_fcb2.fcb_fname, ' ', FNAME_SIZE + FEXT_SIZE);
 
-  /* local command line                                   */
-  /* p->ps_cmd.ctCount = 0;     command tail, already set */
-  p->ps_cmd.ctBuffer[0] = 0xd; /* command tail            */
+  /* do not modify command line tail, used as environment */
 }
 
 #ifndef __WATCOMC__
@@ -312,7 +305,14 @@ STATIC void init_kernel(void)
   /* Init oem hook - returns memory size in KB    */
   ram_top = init_oem();
 
-  /* move kernel to high conventional RAM, just below the init code */
+  /* Note: HMA_TEXT and init code already moved higher in
+     conventional memory by startup code, however, we still
+	 need to adjust any references to new location.  So use
+	 current CS as that is where we were moved to and perform
+	 any fixups needed.  Note this will also re-copy the 
+	 HMA_TEXT segment, so be sure not to overwrite it prior
+	 to the MoveKernel() call.  Kernel moved to around 8F??:0000
+  */
 #ifdef __WATCOMC__
   lpTop = MK_FP(_CS, 0);
 #else
@@ -468,6 +468,8 @@ STATIC VOID signon()
     " - 80386 CPU required"
 #elif defined (I186)
     " - 80186 CPU required"
+#else
+	" - 808x compatible"
 #endif
 
 #ifdef WITHFAT32
@@ -539,20 +541,35 @@ STATIC VOID update_dcb(struct dhdr FAR * dhp)
   COUNT nunits = dhp->dh_name[0];
   struct dpb FAR *dpb;
 
+  /* printf("nblkdev = %i\n", LoL->nblkdev); */
+  
+  /* if no units, nothing to do, ensure at least 1 unit for rest of logic */
+  if (nunits == 0) return;
+
+  /* allocate memory for new device control blocks, insert into chain [at end], and update our pointer to new end */
+  dpb = (struct dpb FAR *)KernelAlloc(nunits * sizeof(struct dpb), 'E', Config.cfgDosDataUmb);
+  
+  /* find end of dpb chain or initialize root if needed */
   if (LoL->nblkdev == 0)
-    dpb = LoL->DPBp;
+  {
+    /* update root pointer to new end (our just allocated block) */
+    LoL->DPBp = dpb;
+  }  
   else
   {
-    for (dpb = LoL->DPBp; (ULONG) dpb->dpb_next != 0xffffffffl;
-         dpb = dpb->dpb_next)
+    struct dpb FAR *tmp_dpb;
+    /* find current end of dpb chain by following next pointers to end */
+    for (tmp_dpb = LoL->DPBp; (ULONG) tmp_dpb->dpb_next != 0xffffffffl; tmp_dpb = dpb->dpb_next)
       ;
-    dpb = dpb->dpb_next =
-      KernelAlloc(nunits * sizeof(struct dpb), 'E', Config.cfgDosDataUmb);
+    /* insert into chain [at end] */
+    tmp_dpb->dpb_next = dpb;
   }
+  /* dpb points to last block, one just allocated */
 
   for (Index = 0; Index < nunits; Index++)
-  {
-    dpb->dpb_next = dpb + 1;
+  {		
+    /* printf("processing unit %i of %i nunits\n", Index, nunits); */
+    dpb->dpb_next = dpb + 1;  /* memory allocated as array, so next is just next element */
     dpb->dpb_unit = LoL->nblkdev;
     dpb->dpb_subunit = Index;
     dpb->dpb_device = dhp;
@@ -562,10 +579,14 @@ STATIC VOID update_dcb(struct dhdr FAR * dhp)
       LoL->CDSp[LoL->nblkdev].cdsDpb = dpb;
       LoL->CDSp[LoL->nblkdev].cdsFlags = CDSPHYSDRV;
     }
-    ++dpb;
+	
+    ++dpb;  /* dbp = dbp->dpb_next; */
     ++LoL->nblkdev;
   }
+  /* note that always at least 1 valid dpb due to above early exit if nunits==0 */
   (dpb - 1)->dpb_next = (void FAR *)0xFFFFFFFFl;
+
+  /* printf("processed %i nunits\n", nunits); */
 }
 
 /* If cmdLine is NULL, this is an internal driver */

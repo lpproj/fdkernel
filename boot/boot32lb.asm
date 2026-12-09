@@ -27,27 +27,36 @@
 
 
 ; Memory layout for the FreeDOS FAT32 single stage boot process:
-
+;
 ;	...
-;	|-------| 1FE0:7E00
-;	|BOOTSEC|
-;	|RELOC.	|
-;	|-------| 1FE0:7C00
+;	|-------| 1FE0h:7E00h = 27C00h (159 KiB)
+;	|BOOTSEC| loader relocates itself here first thing,
+;	|RELOC.	|  before loading root directory/FAT/kernel file
+;	|-------| 1FE0h:7C00h = 27A00h (158 KiB)
+;	| STACK | below relocated loader, above FAT sector (size 22 KiB)
 ;	...
-;	|-------| 2000:0200
-;	|  FAT  | (only 1 sector buffered)
-;	|-------| 2000:0000
+;	|-------| 2200h:2000h = 24000h (144 KiB)
+;	|  FAT  | (only 1 sector buffered, maximum sector size 8 KiB)
+;	|-------| 2200h:0000h = 22000h (136 KiB)
 ;	...
-;	|-------| 0000:7E00
+;	|-------| 0000h:7E00h = 07E00h (31.5 KiB)
 ;	|BOOTSEC| overwritten by the kernel, so the
 ;	|ORIGIN | bootsector relocates itself up...
-;	|-------| 0000:7C00
+;	|-------| 0000h:7C00h = 07C00h (31 KiB)
 ;	...
 ;	|-------|
-;	|KERNEL	| maximum size 134k (overwrites bootsec origin)
-;	|LOADED	| (holds 1 sector directory buffer before kernel load)
-;	|-------| 0060:0000
+;	|KERNEL	| maximum size 128 KiB (overwrites bootsec origin)
+;	|LOADED	| (holds 1 sector directory buffer before kernel file load)
+;	|-------| 0060h:0000h = 00600h (1.5 KiB)
 ;	...
+; The kernel load segment may be patched using the SYS /L switch.
+;  We support values between 0x60 and 0x200 here, with file size
+;  of up to 128 KiB (rounded to cluster size). Default is 0x60.
+
+                ; NOTE: sys must be updated if magic offsets change
+%assign ISFAT1216DUAL 0
+	%include "magic.mac"
+
 
 segment	.text
 
@@ -85,7 +94,7 @@ Entry:		jmp	short real_start
 
 %define LOADSEG		0x0060
 
-%define FATSEG		0x2000
+%define FATSEG		0x2200
 
 %define	fat_secshift	fat_afterss-1	; each fat sector describes 2^??
 					; clusters (db) (selfmodifying)
@@ -125,7 +134,9 @@ real_start:	cld
 		rep	movsw		; move boot code to the 0x1FE0:0x0000
 		jmp	word 0x1FE0:cont
 
-loadseg_off	dw	0, LOADSEG
+loadseg_off	dw	0
+	magicoffset "loadseg", 78h
+		dw	LOADSEG
 
 ; -------------
 
@@ -133,6 +144,7 @@ cont:		mov	ds, ax
 		mov	ss, ax		; stack and BP-relative moves up, too
                 lea     sp, [bp-0x20]
 		sti
+	magicoffset "set unit", 82h
 		mov	[drive], dl	; BIOS passes drive number in DL
 
 %ifndef QUIET
@@ -242,7 +254,9 @@ rk_walk_fat:	pop	eax
 		
 ;-----------------------------------------------------------------------
 
-boot_success:	mov	bl, [drive]
+boot_success:
+		mov dl, [drive]			; for Enhanced DR-DOS load
+		mov bl, dl			; for FreeDOS load
 		jmp	far [loadsegoff_60]
 
 ;-----------------------------------------------------------------------
@@ -407,6 +421,7 @@ msg_BootError	db "No "
 		; currently, only "kernel.sys not found" gives a message,
 		; but read errors in data or root or fat sectors do not.
 
+	magicoffset "kernel name", 1F1h
 filename	db "KERNEL  SYS"
 
 sign		dw 0, 0xAA55

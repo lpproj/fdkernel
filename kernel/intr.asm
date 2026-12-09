@@ -53,7 +53,6 @@ arg nr, {rp,%1}
 %else
 		mov	bx, [.rp]		; regpack structure
 %endif
-		mov	ax, [bx]
 		mov	cx, [bx+4]
 		mov	dx, [bx+6]
 		mov	si, [bx+8]
@@ -61,8 +60,9 @@ arg nr, {rp,%1}
 		mov	bp, [bx+12]
 		push	word [bx+14]		; ds
 		mov	es, [bx+16]
-		push word [bx+22]			; flags
-		popf
+		mov	ah, byte [bx+22]	; flags
+		sahf
+		mov	ax, [bx]
 		mov	bx, [bx+2]
 		pop	ds
 		int	0
