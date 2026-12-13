@@ -936,12 +936,12 @@ COUNT DosGetExtFree(BYTE FAR * DriveString, struct xfreespace FAR * xfsp)
       total = (((UDWORD)rg[0] << 16UL) | rg[1]);
       avail = (((UDWORD)rg[2] << 16UL) | rg[3]);
 
-      while (total > 0x00ffffff && spc < 128) {
+      while (total > 0x00ffffffUL && spc < 128) {
         spc *= 2;
         avail /= 2;
         total /= 2;
       }
-      while (total > 0x00ffffff && bps < 32768) {
+      while (total > 0x00ffffffUL && bps < 32768UL) {
         bps *= 2;
         avail /= 2;
         total /= 2;
@@ -1145,7 +1145,7 @@ COUNT DosFindNext(void)
   return pop_dmp(rc, dmp);
 }
 
-COUNT DosGetFtime(COUNT hndl, date * dp, time * tp)
+COUNT DosGetFtime(COUNT hndl, ddate * dp, dtime * tp)
 {
   sft FAR *s;
 /*sfttbl FAR *sp;*/
@@ -1159,7 +1159,7 @@ COUNT DosGetFtime(COUNT hndl, date * dp, time * tp)
   return SUCCESS;
 }
 
-COUNT DosSetFtimeSft(int sft_idx, date dp, time tp)
+COUNT DosSetFtimeSft(int sft_idx, ddate dp, dtime tp)
 {
   /* Get the SFT block that contains the SFT      */
   sft FAR *s = idx_to_sft(sft_idx);

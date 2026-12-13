@@ -30,22 +30,9 @@
 /* #define DDEBUG */          /* to enable display of sector dumps */
 /* #define WITHOEMCOMPATBS */ /* include support for OEM MS/PC DOS 3.??-6.x */
 #define FDCONFIG              /* include support to configure FD kernel */
-/* #define DRSYS */           /* SYS for Enhanced DR-DOS (OpenDOS enhancement Project) */
 
-#define SYS_VERSION "v3.6e"
-#define SYS_NAME "FreeDOS System Installer "
-
-
-#ifdef DRSYS            /* set displayed name & drop FD kernel config */
-#undef SYS_NAME
-#define SYS_NAME "Enhanced DR-DOS System Installer "
-#ifdef FDCONFIG
-#undef FDCONFIG
-#endif
-#ifdef WITHOEMCOMPATBS
-#undef WITHOEMCOMPATBS
-#endif
-#endif
+#define SYS_VERSION "v3.6f"
+#define SYS_NAME "DOS System Installer "
 
 #include <stdlib.h>
 #ifndef __GNUC__
@@ -71,8 +58,8 @@
 #include "device.h"
 #include "dcb.h"
 #include "xstructs.h"
-#include "date.h"
-#include "../hdr/time.h"
+#include "ddate.h"
+#include "dtime.h"
 #include "fat.h"
 
 /* These definitions deliberately put here instead of
@@ -122,7 +109,12 @@ int int86(int ivec, union REGS *in, union REGS *out)
 {
   /* must save sp for int25/26 */
   asm("mov %5, (1f+1); jmp 0f; 0:push %%ds; mov %%di, %%dx; mov %%sp, %%di;"
-      "1:int $0x00; mov %%di, %%sp; pop %%ds; sbb %0, %0" :
+      "push %%di; push %%di;"
+      /* push twice to work both for int 25h/26h and int 21h */
+      "1:int $0x00; pop %%di; pop %%di;"
+      /* second pop always reads the correct SP value.
+         the first pop may read the FL left on stack. */
+      "mov %%di, %%sp; pop %%ds; sbb %0, %0" :
       "=r"(out->x.cflag),
       "=a"(out->x.ax), "=b"(out->x.bx), "=c"(out->x.cx), "=d"(out->x.dx) :
       "q"((unsigned char)ivec), "a"(in->x.ax), "b"(in->x.bx),
@@ -239,7 +231,7 @@ unsigned getcurdrive(void);
       "mov ah, 0x19"      \
       "int 0x21"          \
       "xor ah, ah"        \
-      value [ax];
+      __value [__ax];
 
 
 long filelength(int __handle);
@@ -256,9 +248,9 @@ long filelength(int __handle);
       "int 0x21" \
       "pop dx" \
       "pop ax" \
-      parm [bx] \
-      modify [cx] \
-      value [dx ax];
+      __parm [__bx] \
+      __modify [__cx] \
+      __value [__dx __ax];
 
 extern int unlink(const char *pathname);
 
@@ -432,16 +424,15 @@ typedef struct DOSBootFiles {
 #define FREEDOS_FILES      { "KERNEL.SYS", NULL, 0x60/*:0*/, 1, 0 },
 DOSBootFiles bootFiles[] = {
   /* Note: This order is the order OEM:AUTO uses to determine DOS flavor. */
-#ifndef DRSYS
   /* FreeDOS */   FREEDOS_FILES
-#endif
-  /* DR-DOS  */ { "DRBIO.SYS", "DRDOS.SYS", 0x70/*:0*/, 1, 1 },
-  /* DR-DOS  */ { "IBMBIO.COM", "IBMDOS.COM", 0x70/*:0*/, 1, 1 },
-#ifdef DRSYS
-  /* FreeDOS */   FREEDOS_FILES
-#endif
+  /* EDR-DOS  */ { "DRBIO.SYS", "DRDOS.SYS", 0x70, 1, 1 },
+  /* EDR-DOS  */ { "EDRPACK.SYS", NULL, 0x60, 1, 0 },
+  /* EDR-DOS  */ { "EDRDOS.COM", NULL, 0x60, 1, 0 },
+  /* OSS MS-DOS */ { "LMSPACK.SYS", NULL, 0x60, 1, 0 },
+  /* OSS MS-DOS */ { "LMSDOS.COM", NULL, 0x60, 1, 0 },
+  /* OpenDOS */ { "IBMBIO.COM", "IBMDOS.COM", /*0x70:*/0x70, 1, 1 },
 #ifdef WITHOEMCOMPATBS
-  /* PC-DOS  */ { "IBMBIO.COM", "IBMDOS.COM", /*0x70:*/0x0, 0, 6138 },  /* pre v7 DR ??? */
+  /* PC-DOS  */ { "IBMBIO.COM", "IBMDOS.COM", /*0x70:*/0x0, 0, 6138 },
   /* MS-DOS  */ { "IO.SYS", "MSDOS.SYS", /*0x70:*/0x0, 0, 10240 },
   /* W9x-DOS */ { "IO.SYS", "MSDOS.SYS", /*0x70:*/0x0200, 0, 0 },
   /* Rx-DOS  */ { "RXDOSBIO.SYS", "RXDOS.SYS", /*0x70:*/0x0, 0, 1 },
@@ -451,36 +442,33 @@ DOSBootFiles bootFiles[] = {
 
 /* associate friendly name with index into bootFiles array */
 #define OEM_AUTO (-1) /* attempt to guess DOS on source drive */
-#ifndef DRSYS
 #define OEM_FD     0  /* standard FreeDOS mode */
-#define OEM_EDR    1  /* use FreeDOS boot sector, but OEM names */
-#define OEM_DR     2  /* FD boot sector,(Enhanced) DR-DOS names */
-#else
-#define OEM_FD     2  /* standard FreeDOS mode */
-#define OEM_EDR    0  /* use FreeDOS boot sector, but OEM names */
-#define OEM_DR     1  /* FD boot sector,(Enhanced) DR-DOS names */
-#endif
+#define OEM_EDR    1  /* DRBIO, DRDOS version of EDR kernel  */
+#define OEM_LEDRPACK 2 /* lDOS drload version of EDR kernel */
+#define OEM_LEDR   3  /* lDOS iniload version of EDR kernel */
+#define OEM_LMSPACK 4 /* lDOS drload version of MS-DOS kernel */
+#define OEM_LMS     5 /* lDOS iniload version of MS-DOS kernel */
+#define OEM_OPENDOS 6  /* old IBMBIO, IBMDOS compatible DR-DOS versions */
 #ifdef WITHOEMCOMPATBS
-#define OEM_PC     3  /* use PC-DOS compatible boot sector and names */ 
-#define OEM_MS     4  /* use PC-DOS compatible BS with MS names */
-#define OEM_W9x    5  /* use PC-DOS compatible BS with MS names */
-#define OEM_RX     6  /* use PC-DOS compatible BS with Rx names */
+#define OEM_PC     7  /* use PC-DOS compatible boot sector and names */ 
+#define OEM_MS     8  /* use PC-DOS compatible BS with MS names */
+#define OEM_W9x    9  /* use PC-DOS compatible BS with MS names */
+#define OEM_RX     10  /* use PC-DOS compatible BS with Rx names */
 #endif
 
 CONST char * msgDOS[DOSFLAVORS] = {  /* order should match above items */
-  "\n",  /* In standard FreeDOS/EnhancedDR mode, don't print anything special */
-#ifndef DRSYS
-  "Enhanced DR DOS (OpenDOS Enhancement Project) mode\n",
-#endif
-  "DR DOS (OpenDOS Enhancement Project) mode\n",
-#ifdef DRSYS
-  "\n",  /* FreeDOS mode so don't print anything special */
-#endif
+  "\n",  /* In standard FreeDOS mode, don't print anything special */
+  "Enhanced DR-DOS 7.01.07+ mode (DRBIO.SYS and DRDOS.SYS)\n",
+  "Enhanced DR-DOS mode (EDRPACK.SYS, lDOS drload)\n",
+  "Enhanced DR-DOS mode (EDRDOS.COM, lDOS iniload)\n",
+  "OSS MS-DOS mode (LMSPACK.SYS, lDOS drload)\n",
+  "OSS MS-DOS mode (LMSDOS.COM, lDOS iniload)\n",
+  "Novell DOS 7, Caldera OpenDOS, DR-DOS 7.02 - 7.03, 7.01.01 - 7.01.06 mode\n",
 #ifdef WITHOEMCOMPATBS
-  "PC-DOS compatibility mode\n",
-  "MS-DOS compatibility mode\n",
-  "Win9x DOS compatibility mode\n",
-  "RxDOS compatibility mode\n",
+  "PC-DOS, DR DOS 5 - Novell DOS 7 mode\n",
+  "MS-DOS mode\n",
+  "Win9x DOS mode\n",
+  "RxDOS mode\n",
 #endif
 };
 
@@ -522,13 +510,18 @@ void showHelpAndExit(void)
       "  /BOOTONLY: do *not* copy kernel / shell, only update boot sector or image\n"
       "  /UPDATE  : copy kernel and update boot sector (do *not* copy shell)\n"
       "  /OEM     : indicates boot sector, filenames, and load segment to use\n"
-      "             /OEM:FD use FreeDOS compatible settings\n"
-      "             /OEM:EDR use Enhanced DR DOS 7+ compatible settings\n"
-      "             /OEM:DR use DR DOS 7+ compatible settings\n"
+      "             /OEM:FD       FreeDOS settings\n"
+      "             /OEM:EDR      Enhanced DR-DOS (DRBIO.SYS and DRDOS.SYS)\n"
+      "             /OEM:LEDRPACK Enhanced DR-DOS (EDRPACK.SYS, lDOS drload)\n"
+      "             /OEM:LEDR     Enhanced DR-DOS (EDRDOS.COM, lDOS iniload)\n"
+      "             /OEM:LMSPACK  OSS MS-DOS (LMSPACK.SYS, lDOS drload)\n"
+      "             /OEM:LMS      OSS MS-DOS (LMSDOS.COM, lDOS iniload)\n"
+      "             /OEM:OPENDOS  Caldera OpenDOS 7.01 (and Novell DOS 7),\n"
+      "                           DR-DOS 7.02 - 7.03, 7.01.01 - 7.01.06\n"
 #ifdef WITHOEMCOMPATBS
-      "             /OEM:PC use PC-DOS compatible settings\n"
-      "             /OEM:MS use MS-DOS compatible settings\n"
-      "             /OEM:W9x use MS Win9x DOS compatible settings\n"
+      "             /OEM:PC       PC-DOS, DR DOS 5 - Novell DOS 7\n"
+      "             /OEM:MS       MS-DOS\n"
+      "             /OEM:W9x      MS Win9x DOS\n"
 #endif
       "             default is /OEM[:AUTO], select DOS based on existing files\n"
       "  /K name  : name of kernel to use in boot sector instead of %s\n"
@@ -614,10 +607,18 @@ void initOptions(int argc, char *argv[], SYSOptions *opts)
           argp++;  /* point to DR/PC/MS that follows */
           if (memicmp(argp, "AUTO", 4) == 0)
             opts->flavor = OEM_AUTO;
+          else if (memicmp(argp, "LEDRPACK", 8) == 0)
+            opts->flavor = OEM_LEDRPACK;
+          else if (memicmp(argp, "LEDR", 4) == 0)
+            opts->flavor = OEM_LEDR;
           else if (memicmp(argp, "EDR", 3) == 0)
             opts->flavor = OEM_EDR;
-          else if (memicmp(argp, "DR", 2) == 0)
-            opts->flavor = OEM_DR;
+          else if (memicmp(argp, "LMSPACK", 7) == 0)
+            opts->flavor = OEM_LMSPACK;
+          else if (memicmp(argp, "LMS", 3) == 0)
+            opts->flavor = OEM_LMS;
+          else if (memicmp(argp, "OPENDOS", 7) == 0)
+            opts->flavor = OEM_OPENDOS;
 #ifdef WITHOEMCOMPATBS
           else if (memicmp(argp, "PC", 2) == 0)
             opts->flavor = OEM_PC;
@@ -889,15 +890,7 @@ void initOptions(int argc, char *argv[], SYSOptions *opts)
   }
 
   /* if unable to determine DOS, assume FreeDOS */
-  if (opts->flavor == OEM_AUTO) opts->flavor = 
-#ifdef DRSYS
-  OEM_EDR;
-#else
-  OEM_FD;
-#endif
-
-  if (opts->verbose)
-    printf(msgDOS[opts->flavor]);
+  if (opts->flavor == OEM_AUTO) opts->flavor = OEM_FD;
 
   /* set compatibility settings not explicitly set */
   if (!opts->kernel.kernel) opts->kernel.kernel = bootFiles[opts->flavor].kernel;
@@ -986,8 +979,10 @@ int main(int argc, char **argv)
 
   initOptions(argc, argv, &opts);
 
-  if (opts.verbose)
+  if (opts.verbose) {
     printf(SYS_NAME SYS_VERSION ", " __DATE__ "\n");
+    printf(msgDOS[opts.flavor]);
+  }
 
   if (opts.verbose)
 	printf("Processing boot sector...\n");
@@ -1081,9 +1076,9 @@ int absread(int DosDrive, int nsects, int foo, void *diskReadPacket);
       "sbb ax, ax"        \
       "popf"              \
       "pop bp"            \
-      parm [ax] [cx] [dx] [bx] \
-      modify [si di] \
-      value [ax];
+      __parm [__ax] [__cx] [__dx] [__bx] \
+      __modify [__si __di] \
+      __value [__ax];
 
 int abswrite(int DosDrive, int nsects, int foo, void *diskReadPacket);
 #pragma aux abswrite =  \
@@ -1092,9 +1087,9 @@ int abswrite(int DosDrive, int nsects, int foo, void *diskReadPacket);
       "sbb ax, ax"        \
       "popf"              \
       "pop bp"            \
-      parm [ax] [cx] [dx] [bx] \
-      modify [si di] \
-      value [ax];
+      __parm [__ax] [__cx] [__dx] [__bx] \
+      __modify [__si __di] \
+      __value [__ax];
 
 int fat32readwrite(int DosDrive, void *diskReadPacket, unsigned intno);
 #pragma aux fat32readwrite =  \
@@ -1102,9 +1097,9 @@ int fat32readwrite(int DosDrive, void *diskReadPacket, unsigned intno);
       "mov cx, 0xffff"    \
       "int 0x21"          \
       "sbb ax, ax"        \
-      parm [dx] [bx] [si] \
-      modify [cx dx si]   \
-      value [ax];
+      __parm [__dx] [__bx] [__si] \
+      __modify [__cx __dx __si]   \
+      __value [__ax];
 
 void reset_drive(int DosDrive);
 #pragma aux reset_drive = \
@@ -1115,22 +1110,22 @@ void reset_drive(int DosDrive);
       "mov ah,0x32" \
       "int 0x21" \
       "pop ds" \
-      parm [dx] \
-      modify [ax bx];
+      __parm [__dx] \
+      __modify [__ax __bx];
 
 void truename(char far *dest, const char *src);
 #pragma aux truename = \
       "mov ah,0x60"       \
       "int 0x21"          \
-      parm [es di] [si];
+      __parm [__es __di] [__si];
 
 int generic_block_ioctl(unsigned drive, unsigned cx, unsigned char *par);
 #pragma aux generic_block_ioctl = \
       "mov ax, 0x440d" \
       "int 0x21" \
       "sbb ax, ax" \
-      value [ax] \
-      parm [bx] [cx] [dx]; /* BH must be 0 for lock! */
+      __value [__ax] \
+      __parm [__bx] [__cx] [__dx]; /* BH must be 0 for lock! */
 
 #else
 
@@ -1167,7 +1162,7 @@ int fat32readwrite(int DosDrive, void *diskReadPacket, unsigned intno)
   regs.x.cx = 0xffff;
   regs.x.si = intno;
   intdos(&regs, &regs);
-  
+
   return regs.x.cflag;
 } /* fat32readwrite */
 
@@ -1242,8 +1237,8 @@ unsigned getextdrivespace(void far *drivename, void *buf, unsigned buf_size);
       "stc"               \
       "int 0x21"          \
       "sbb ax, ax"        \
-      parm [es dx] [di] [cx] \
-      value [ax];
+      __parm [__es __dx] [__di] [__cx] \
+      __value [__ax];
 
 #else /* !defined __WATCOMC__ */
 
@@ -1284,8 +1279,8 @@ BOOL haveLBA(void);     /* return TRUE if we have LBA BIOS, FALSE otherwise */
       "and cx, 1"      \
       "xchg cx, ax"    \
 "quit:"                \
-      modify [bx cx dx]   \
-      value [ax];
+      __modify [__bx __cx __dx]   \
+      __value [__ax];
 #else
 
 BOOL haveLBA(void)
@@ -1510,7 +1505,7 @@ void put_boot(SYSOptions *opts)
     clusters = dataSectors / (((bs32->bsSecPerClust - 1) & 0xFF) + 1);
 
     if (bs32->bsFATsecs == 0) {
-      if (clusters >= 0xFFFfff5) {     /* FAT32 has 28 significant bits */
+      if (clusters >= 0xFFFfff5UL) {     /* FAT32 has 28 significant bits */
         printf("Too many clusters (%lXh) for FAT32 file system!\n", clusters);
         exit(1);
       }

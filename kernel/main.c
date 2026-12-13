@@ -68,10 +68,10 @@ __segment DosTextSeg = 0;
 
 struct lol FAR *LoL = &DATASTART;
 
-struct _KernelConfig InitKernelConfig = { -1 };
-char kernel_command_line[256] = { 0, -1 }; /* special none value */
+struct _KernelConfig ASM InitKernelConfig = { -1 };
+char ASM kernel_command_line[256] = { 0, -1 }; /* special none value */
 int kernel_command_line_length BSS_INIT(0);
-UBYTE debugger_present = 0xFF;	/* initialised in kernel.asm
+UBYTE ASM debugger_present = 0xFF;	/* initialised in kernel.asm
 				   do NOT set 0 here or compiler may
 				   move it into bss that we zero out */
 
@@ -340,6 +340,9 @@ STATIC void init_kernel(void)
   LoL->lastdrive = 26;
 
   /*  init_device((struct dhdr FAR *)&blk_dev, NULL, 0, &ram_top); */
+  /*  WARNING: dsk_init() must be called prior to update_dcb() to ensure
+      _Dyn (start of Dynamic memory block) is the start of drive data table (see getddt() in dsk.c)
+   */
   blk_dev.dh_name[0] = dsk_init();
 
   PreConfig();
@@ -440,15 +443,15 @@ STATIC VOID signon()
 	if (InitKernelConfig.Verbose < 0) 
 	{
 #ifdef CUSTOM_BRANDING
-        printf("\n\r" CUSTOM_BRANDING "\n\n");
+        printf("\n" CUSTOM_BRANDING "\n\n");
 #else
-        printf("\n\r%S\n\n", MK_FP(FP_SEG(LoL), FP_OFF(LoL->os_release)));
+        printf("\n%S\n\n", MK_FP(FP_SEG(LoL), FP_OFF(LoL->os_release)));
 #endif
 	} else {
 #ifdef CUSTOM_BRANDING
-  printf("\n\r" CUSTOM_BRANDING "\n\n%s", copyright);
+  printf("\n" CUSTOM_BRANDING "\n\n%s", copyright);
 #else
-  printf("\r%S"
+  printf("\n%S"
          "Kernel compatibility %d.%d - "
 #if defined(__BORLANDC__)
   "BORLANDC"
@@ -547,8 +550,13 @@ STATIC VOID update_dcb(struct dhdr FAR * dhp)
   if (nunits == 0) return;
 
   /* allocate memory for new device control blocks, insert into chain [at end], and update our pointer to new end */
-  dpb = (struct dpb FAR *)KernelAlloc(nunits * sizeof(struct dpb), 'E', Config.cfgDosDataUmb);
-  
+  if ( LoL->first_mcb ) {
+    dpb = (struct dpb FAR *)KernelAlloc(nunits * sizeof(struct dpb), 'E', Config.cfgDosDataUmb);
+  }
+  else {
+    dpb = DynAlloc("DPBp", blk_dev.dh_name[0], sizeof(struct dpb));
+  }
+
   /* find end of dpb chain or initialize root if needed */
   if (LoL->nblkdev == 0)
   {
@@ -559,7 +567,7 @@ STATIC VOID update_dcb(struct dhdr FAR * dhp)
   {
     struct dpb FAR *tmp_dpb;
     /* find current end of dpb chain by following next pointers to end */
-    for (tmp_dpb = LoL->DPBp; (ULONG) tmp_dpb->dpb_next != 0xffffffffl; tmp_dpb = dpb->dpb_next)
+    for (tmp_dpb = LoL->DPBp; (ULONG) tmp_dpb->dpb_next != 0xffffffffl; tmp_dpb = tmp_dpb->dpb_next)
       ;
     /* insert into chain [at end] */
     tmp_dpb->dpb_next = dpb;

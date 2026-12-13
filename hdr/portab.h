@@ -77,7 +77,7 @@ void __emit__(char, ...);
 #define enable() __emit__(0xfb)
 #endif
 
-#elif defined	(_MSC_VER)
+#elif defined(_MSC_VER)
 
 #define I86
 #define asm __asm
@@ -100,19 +100,16 @@ static unsigned short __inline getSS(void)
   asm mov ax, ss;
 }
 
-#elif defined(__WATCOMC__) && defined(BUILD_UTILS)
-  /* workaround for building some utils with OpenWatcom (owcc) */
-#define MC68K
 #elif defined(__WATCOMC__)      /* don't know a better way */
 
 #if defined(_M_I86)
+
 #define I86
-#endif
 #define __int__(intno) asm int intno;
 void disable(void);
-#pragma aux disable = "cli" modify exact [];
+#pragma aux disable = "cli" __modify __exact [];
 void enable(void);
-#pragma aux enable = "sti" modify exact [];
+#pragma aux enable = "sti" __modify __exact [];
 #define asm __asm
 #define far __far
 #define CDECL   __cdecl
@@ -120,21 +117,22 @@ void enable(void);
 #define PASCAL  pascal
 #define _CS getCS()
 unsigned short getCS(void);
-#pragma aux getCS = "mov dx,cs" value [dx] modify exact[dx];
+#pragma aux getCS = "mov dx,cs" __value [__dx] __modify __exact[__dx];
 #define _SS getSS()
 unsigned short getSS(void);
-#pragma aux getSS = "mov dx,ss" value [dx] modify exact[dx];
+#pragma aux getSS = "mov dx,ss" __value [__dx] __modify __exact[__dx];
 #if !defined(FORSYS) && !defined(EXEFLAT) && _M_IX86 >= 300
-#pragma aux default parm [ax dx cx] modify [ax dx es fs] /* min.unpacked size */
+#pragma aux __default __parm [__ax __dx __cx] __modify [__ax __dx __es __fs] /* min.unpacked size */
 #endif
 
 /* enable Possible loss of precision warning for compatibility with Borland */
 #pragma enable_message(130)
 
-#if _M_IX86 >= 300 || defined(M_I386)
-#ifndef I386
-#define I386
-#endif
+#else
+
+/* workaround for building some utils with OpenWatcom (flat model) */
+#define MC68K
+
 #endif
 
 #elif defined (_MYMC68K_COMILER_)

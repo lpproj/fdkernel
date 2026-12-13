@@ -62,7 +62,7 @@ STATIC struct MenuSelector MenuStruct[MENULINESMAX] BSS_INIT({0});
 
 int nMenuLine BSS_INIT(0);
 int MenuColor = -1;
-extern char kernel_command_line[256];
+extern char ASM kernel_command_line[256];
 extern int kernel_command_line_length;
 
 STATIC void WriteMenuLine(struct MenuSelector *menu)
@@ -351,10 +351,7 @@ void PreConfig(void)
 #ifdef DEBUG
 /*  printf("Preliminary %d buffers allocated at 0x%p\n", Config.cfgBuffers, buffers);*/
 #endif
-
-  LoL->DPBp =
-      DynAlloc("DPBp", blk_dev.dh_name[0], sizeof(struct dpb));
-
+  
   LoL->sfthead = MK_FP(FP_SEG(LoL), 0xcc); /* &(LoL->firstsftt) */
   /* LoL->FCBp = (sfttbl FAR *)&FcbSft; */
   /* LoL->FCBp = (sfttbl FAR *)
@@ -1088,14 +1085,15 @@ STATIC BOOL SkipLine(char *pLine)
 {
   short key;
   COUNT i;
+  signed char originalskipconfigseconds = InitKernelConfig.SkipConfigSeconds;
 
-  if (InitKernelConfig.SkipConfigSeconds >= 0)
+  if (originalskipconfigseconds >= 0)
   {
 
-    if (InitKernelConfig.SkipConfigSeconds > 0)
+    if (originalskipconfigseconds > 0)
       printf("Press F8 to trace or F5 to skip CONFIG.SYS/AUTOEXEC.BAT");
 
-    key = GetBiosKey(InitKernelConfig.SkipConfigSeconds);       /* wait 2 seconds */
+    key = GetBiosKey(originalskipconfigseconds);       /* wait 2 seconds */
 
     InitKernelConfig.SkipConfigSeconds = -1;
 
@@ -1108,7 +1106,8 @@ STATIC BOOL SkipLine(char *pLine)
       singleStep = TRUE;
     }
 
-    printf("\r%79s\r", "");     /* clear line */
+    if (originalskipconfigseconds > 0)
+      printf("\r%79s\r", "");     /* clear line */
 
     if (SkipAllConfig)
       printf("Skipping CONFIG.SYS/AUTOEXEC.BAT\n");
@@ -2778,7 +2777,7 @@ STATIC void deletevar(BYTE far * pp) {
   if (NULL == pp)
     return;
   variablelength = fstrlen(pp) + 1;
-  fmemcpy(pp, pp + variablelength, envp + 3 - (pp + variablelength));
+  fmemcpy(pp, pp + variablelength, (unsigned)(envp + 3 - (pp + variablelength)));
   /* our fmemcpy always copies forwards */
   envp -= variablelength;
   return;

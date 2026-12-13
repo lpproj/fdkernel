@@ -25,7 +25,6 @@ if not exist config.bat goto abort
 
 call config.bat
 :-if "%LAST%" == "" goto noenv
-set dos4g=quiet
 
 :-----------------------------------------------------------------------
 :- following is command line handling
@@ -116,6 +115,13 @@ echo Process KERNEL +++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 echo.
 cd ..\kernel
 %MAKE% production
+if errorlevel 1 goto abort-cd
+
+echo.
+echo Process COUNTRY +++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+echo.
+cd ..\country
+%MAKE% DIRSEP=\ CP=copy production
 if errorlevel 1 goto abort-cd
 
 echo.
