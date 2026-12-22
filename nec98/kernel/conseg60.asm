@@ -1550,7 +1550,7 @@ arg_f ansival, oldattr
 		pop	dx
 		pop	bx
 		pop	bp
-		retf
+		retf	4
 
 ; input
 ; ds = 60h
@@ -1606,7 +1606,7 @@ arg_f s_or_u
 		call	nec98_crt_escsu
 		pop	ds
 		pop	bp
-		retf
+		retf	2
 
 ; get dbcs lead byte as upper byte
 ; input
