@@ -196,6 +196,8 @@ STATIC void fast_put_char(unsigned char chr)
 #if defined(__TURBOC__)
     _AL = chr;
     __int__(0x29);
+#elif defined(__GNUC__)
+    asm volatile("int $0x29":: "a"(chr):"bx");
 #elif defined(I86)
     asm
     {
@@ -464,7 +466,7 @@ void read_line(int sft_in, int sft_out, keyboard FAR * kp)
                 new_pos = (FP_OFF(sp) - FP_OFF(&kp->kb_buf[stored_pos])) + 1;
           }
         }
-        /* fall through */
+        /* fallthrough */
       case F3:
         if (c != F4) /* not delete */
         {
@@ -486,17 +488,19 @@ void read_line(int sft_in, int sft_out, keyboard FAR * kp)
             
       case DEL:
 #if defined(NEC98)
-        /* NEC98: fall-through to BS */
+        /* NEC98: fallthrough (to BS) */
+        /* NEC98: LEFT == BackSpace on standard console... */
 #else
         stored_pos++;
         break;
 #endif
 
 #if !defined(NEC98)
-      case LEFT:      /* NEC98: LEFT == BackSpace on standard console... */
+      case LEFT:
       case CTL_BS:
 #endif
       case BS:
+      /* TODO: DBCS */
         if (count > 0)
         {
           unsigned new_pos;
@@ -537,7 +541,7 @@ void read_line(int sft_in, int sft_out, keyboard FAR * kp)
 #if defined(KEY_VOID)
       case KEY_VOID:
         c = ESC;
-        /* fall through */
+        /* fallthrough */
 #endif
       case ESC:
         write_char('\\', sft_out);
@@ -554,9 +558,13 @@ void read_line(int sft_in, int sft_out, keyboard FAR * kp)
 #if defined(KEY_CTL_Z)
       case KEY_CTL_Z:
         c = CTL_Z;
-        /* fall through */
+        /* fallthrough */
 #endif
       default:
+#if !defined(NEC98)
+        if (c >= 256)
+          break;
+#endif
         if (count < size - 1 || c == CR)
           local_buffer[count++] = echo_char(c, sft_out);
         else

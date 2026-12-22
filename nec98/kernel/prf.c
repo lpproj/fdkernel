@@ -103,8 +103,15 @@ void int29(char c);
 #pragma aux int29 = "int 0x29" parm [al] modify exact [];
 #else
 #pragma aux int29 = "int 0x29" parm [al] modify exact [bx];
+#endif  /* NEC98 */
+
+#ifdef DEBUG_PRINT_COMPORT
+void fastComPrint(char c);
+#pragma aux fastComPrint = \
+      "mov bx, 0xFD05" \
+      "int 0x29" __parm [__al] __modify __exact [__bx];
 #endif
-#endif
+#endif  /* __WATCOMC__ */
 
 void put_console(int c)
 {
@@ -119,6 +126,9 @@ void put_console(int c)
   __int__(0x29);
 #elif defined(__WATCOMC__)
   int29(c);
+#if defined DEBUG_PRINT_COMPORT
+  fastComPrint(c);
+#endif
 #elif defined(__GNUC__)
   asm volatile("int $0x29" : : "a"(c) : "bx");
 #elif defined(I86)
@@ -161,6 +171,11 @@ STATIC VOID handle_char(COUNT c)
   if (charp == 0)
     put_console(c);
   else
+#ifdef DEBUG_PRINT_COMPORT
+  if (charp == (BYTE SSFAR *)-1)
+    fastComPrint(c);
+  else
+#endif
     *charp++ = c;
 }
 
@@ -241,13 +256,25 @@ int VA_CDECL sprintf(char * buff, CONST char * fmt, ...)
   return 0;
 }
 
+#ifdef DEBUG_PRINT_COMPORT
+int dbgc_printf(CONST char * fmt, ...)
+{
+  va_list arg;
+
+  va_start(arg, fmt);
+  charp = (BYTE SSFAR *)-1;
+  do_printf(fmt, arg);
+  handle_char('\0');
+  return 0;
+}
+#endif
+
 STATIC void do_printf(CONST BYTE * fmt, va_list arg)
 {
-  int base;
-  BYTE s[11];
-  BYTE FAR * p;
-  int size;
-  unsigned char flags;
+  int base, size;
+  BYTE s[13]; /* long enough for a 32-bit octal number string with sign */
+  BYTE flags;
+  BYTE FAR *p;
 
   for (;*fmt != '\0'; fmt++)
   {
@@ -405,7 +432,7 @@ void hexd(char *title, UBYTE FAR * p, COUNT numBytes)
     {
       put_unsigned(p[loop], 16, 2);
       put_console(' ');
-    }   
+    }
     for (loop = start; loop < numBytes && loop < start+16;loop++)
       put_console(p[loop] < 0x20 ? '.' : p[loop]);
     put_console('\n');

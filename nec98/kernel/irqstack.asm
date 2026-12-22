@@ -226,7 +226,7 @@ _init_stacks:
 set_vect:
   %ifdef NEC98
                 ret   ; just ignore on PC-98
-  %endif
+  %else
                 mov     al, [cs:bx] ; get next int vector offset
                 inc     bx
                 cbw
@@ -247,3 +247,5 @@ set_vect:
                 loop    set_vect
 
                 ret
+  %endif ;
+

@@ -2,8 +2,8 @@
 #define IN_INIT_MOD
 
 #include "version.h"
-#include "date.h"
-#include "time.h"
+#include "ddate.h"
+#include "dtime.h"
 #include "mcb.h"
 #include "sft.h"
 #include "fat.h"
@@ -38,7 +38,7 @@
 #define BSS_INIT(x)
 #endif
 
-extern struct _KernelConfig InitKernelConfig;
+extern struct _KernelConfig ASM InitKernelConfig;
 
 /*
  * Functions in `INIT_TEXT' may need to call functions in `_TEXT'. The entry
@@ -266,7 +266,7 @@ extern struct lol FAR *LoL;
 extern struct dhdr DOSTEXTFAR ASM blk_dev; /* Block device (Disk) driver           */
 
 extern struct buffer FAR *DOSFAR firstAvailableBuf; /* first 'available' buffer   */
-extern struct lol ASM FAR DATASTART;
+extern struct lol FAR ASM DATASTART;
 
 extern BYTE DOSFAR ASM _HMATextAvailable;    /* first byte of available CODE area    */
 extern BYTE FAR ASM _HMATextStart[];          /* first byte of HMAable CODE area      */

@@ -89,6 +89,10 @@ STATIC struct MenuSelector MenuStruct[MENULINESMAX] BSS_INIT({0});
 
 int nMenuLine BSS_INIT(0);
 int MenuColor = -1;
+#if 0 /* TODO */
+extern char ASM kernel_command_line[256];
+extern int kernel_command_line_length;
+#endif
 
 STATIC void WriteMenuLine(struct MenuSelector *menu)
 {
@@ -168,7 +172,11 @@ size_t ebda_size BSS_INIT(0);
 static UBYTE ErrorAlreadyPrinted[128] BSS_INIT({0});
 
 char master_env[128] BSS_INIT({0});
+#if 0 /* TODO */
+static char FAR *envp = master_env;
+#else
 static char *envp = master_env;
+#endif
 
 struct config Config = {
   0,
@@ -393,10 +401,7 @@ void PreConfig(void)
 #ifdef DEBUG
 /*  printf("Preliminary %d buffers allocated at 0x%p\n", Config.cfgBuffers, buffers);*/
 #endif
-
-  LoL->DPBp =
-      DynAlloc("DPBp", blk_dev.dh_name[0], sizeof(struct dpb));
-
+  
   LoL->sfthead = MK_FP(FP_SEG(LoL), 0xcc); /* &(LoL->firstsftt) */
   /* LoL->FCBp = (sfttbl FAR *)&FcbSft; */
   /* LoL->FCBp = (sfttbl FAR *)
@@ -1188,15 +1193,16 @@ STATIC BOOL SkipLine(char *pLine)
 {
   short key;
   COUNT i;
+  signed char originalskipconfigseconds = InitKernelConfig.SkipConfigSeconds;
 
-  if (InitKernelConfig.SkipConfigSeconds >= 0)
+  if (originalskipconfigseconds >= 0)
   {
 
-    if (InitKernelConfig.SkipConfigSeconds > 0)
+    if (originalskipconfigseconds > 0)
       printf("Press F8 to trace or F5 to skip CONFIG.SYS/AUTOEXEC.BAT");
 
-    key = GetBiosKey(InitKernelConfig.SkipConfigSeconds);       /* wait 2 seconds */
-    
+    key = GetBiosKey(originalskipconfigseconds);       /* wait 2 seconds */
+
     InitKernelConfig.SkipConfigSeconds = -1;
 
     if (key == VK_F5)          /* F5 */
@@ -1208,7 +1214,8 @@ STATIC BOOL SkipLine(char *pLine)
       singleStep = TRUE;
     }
 
-    printf("\r%79s\r", "");     /* clear line */
+    if (originalskipconfigseconds > 0)
+      printf("\r%79s\r", "");     /* clear line */
 
     if (SkipAllConfig)
       printf("Skipping CONFIG.SYS/AUTOEXEC.BAT\n");
@@ -1309,9 +1316,6 @@ STATIC char *GetNumArg(char *p, int *num)
 
 BYTE *GetStringArg(BYTE * pLine, BYTE * pszString)
 {
-  /* look for STRING                               */
-  pLine = skipwh(pLine);
-
   /* just return whatever string is there, including null         */
   return scan(pLine, pszString, 0);
 }
@@ -1710,7 +1714,8 @@ STATIC BOOL LoadCountryInfo(char *filenam, UWORD ctryCode, UWORD codePage)
     {"\377DBCS   ", 4}    /* 7, not supported [yet] */
   };
   static struct subf_hdr hdr[8];
-  int fd, entries, count, i;
+  static int entries, count;
+  int fd, i;
   char *filename = filenam == NULL ? "\\COUNTRY.SYS" : filenam;
   BOOL rc = FALSE;
   BYTE FAR *ptable;
@@ -2649,8 +2654,21 @@ RestartInput:
   printf("\n");
 
   /* export the current selected config  menu */
+#if 0 /* TODO */
+  {
+    char buffer[12];
+    int len;
+    sprintf(buffer, "CONFIG=%c", MenuSelected+'0');
+    len = strlen(buffer);
+    fstrcpy(envp, buffer);
+    envp += len + 1;
+    envp[1] = 0;
+    envp[2] = 0;
+  }
+#else
   sprintf(envp, "CONFIG=%c", MenuSelected+'0');
   envp += 9;
+#endif
   if (MenuColor != -1)
     ClearScreen(0x7);
 }
@@ -2788,7 +2806,9 @@ struct CountrySpecificInfoSmall {
 };
 
 struct CountrySpecificInfoSmall specificCountriesSupported[] = {
-
+#if 0 /* TODO: need fix about JAPAN (12/24hour) */
+#include "../country/kernel.tb1"
+#else
 /* table rewritten by Bernd Blaauw
 Country ID  : international numbering
 Date format : M = Month, D = Day, Y = Year (4digit); 0=USA, 1=Europe, 2=Japan
@@ -2834,6 +2854,7 @@ Timeformat  : 0=12 hour format (AM/PM), 1=24 hour format (16:12 means 4:12 PM)
 {358,_DATE_DMY,"EUR"     ,' ',',', '.',':',0x3, 2,_TIME_24},/* Finland       */
 {359,_DATE_DMY,"BGL"     ,' ',',', '.',':', 3 , 2,_TIME_24},/* Bulgaria      */
 {380,_DATE_DMY,"UAH"     ,' ',',', '.',':', 3 , 2,_TIME_24},/* Ukraine       */
+#endif /* TODO */
 };
 
 /* contributors to above table:
@@ -3072,7 +3093,7 @@ STATIC void deletevar(BYTE far * pp) {
   if (NULL == pp)
     return;
   variablelength = fstrlen(pp) + 1;
-  fmemcpy(pp, pp + variablelength, envp + 3 - (pp + variablelength));
+  fmemcpy(pp, pp + variablelength, (unsigned)(envp + 3 - (pp + variablelength)));
   /* our fmemcpy always copies forwards */
   envp -= variablelength;
   return;
@@ -3108,6 +3129,11 @@ STATIC VOID CmdSet(BYTE *pLine)
       deletevar(pp);      /* now that there's enough space, actually delete */
       fstrcpy(envp, szBuf);
       envp += size + 1;   /* add next variables starting at the second zero */
+      *envp = 0;
+      envp[1] = 0;
+      envp[2] = 0;
+      /* The word marker after last variable should not equal 1,
+          to indicate that there is no executable pathname following.  */
     }
     else
       printf("Master environment is full - can't add \"%s\"\n", szBuf);

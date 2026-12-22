@@ -143,7 +143,7 @@ serial.obj:	$(UKSRCD)serial.asm  $(KSRCD)io.inc			$(TARGET_LNK)
 
 HDRS=\
     $(HDRD)portab.h $(HDRD)device.h $(HDRD)mcb.h $(HDRD)pcb.h \
-    $(HDRD)fat.h $(HDRD)fcb.h $(HDRD)tail.h $(HDRD)time.h $(HDRD)process.h \
+    $(HDRD)fat.h $(HDRD)fcb.h $(HDRD)tail.h $(HDRD)dtime.h $(HDRD)process.h \
     $(HDRD)dcb.h $(HDRD)sft.h $(HDRD)cds.h $(HDRD)exe.h $(HDRD)fnode.h     \
     $(HDRD)dirmatch.h $(HDRD)file.h $(HDRD)clock.h $(HDRD)kbd.h $(HDRD)error.h  \
     $(HDRD)version.h $(HDRD)nls.h $(KSRCD)dyndata.h
