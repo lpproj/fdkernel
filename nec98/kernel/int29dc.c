@@ -898,6 +898,9 @@ VOID ASMCFUNC intdc_main(iregs FAR *r)
     case 0x0f:
 #if 1
       r->AX = nec98_getset_ctrlfunc_far(r->AX);
+      /* only ax=0, 1, 2, 3, 0x8000 and 0x8002 sub-functions will be passed successflly */
+      if (r->AX <= 0x0003)
+        return;
 #else
       switch(r->AX & 0xfff0)
       {

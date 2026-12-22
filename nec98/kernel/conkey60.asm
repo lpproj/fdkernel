@@ -543,6 +543,7 @@ NEC98_GETSET_CTRLFUNC_FAR:
 		push	bp
 		mov	bp, sp
 arg_f r_ax
+		push	ds
 		mov	ax, 60h
 		mov	ds, ax
 		mov	ax, [.r_ax]
@@ -574,6 +575,7 @@ arg_f r_ax
 .exit_ax:
 		pop	ax
 .exit:
+		pop	ds
 		pop	bp
 		retf	2
 .get_f:
