@@ -1387,7 +1387,7 @@ _nec98_console_esc6n_far:
 		retf
 .myitoap1:
 		cmp	al, 98
-		ja	.itoa_1
+		jbe	.itoa_1
 		mov	al, 98
 .itoa_1:
 		inc	al
