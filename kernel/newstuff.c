@@ -276,6 +276,25 @@ STATIC const char _DirChars[] = "\"[]:|<>+=;,";
   *p++ = c; \
 }
 
+#if defined(DBCS)
+STATIC char FAR *dbcs_lastdirsep(CONST struct nlsDBCS FAR *nlsdbcs, CONST char FAR *str)
+{
+  char FAR *p = NULL;
+  char c;
+
+  while((c = *str) != '\0')
+  {
+    if (c == '/' || c == '\\')
+    {
+      p = (char FAR *)str;
+    }
+    str += dbcs_Mblen(nlsdbcs, str);
+  }
+  return p;
+}
+#endif
+
+/* DBCS: TODO: DBCS support to IsDevice and get_root in dosfns.c */
 COUNT truename(const char FAR * src, char * dest, COUNT mode)
 {
   COUNT i;
@@ -347,9 +366,12 @@ COUNT truename(const char FAR * src, char * dest, COUNT mode)
       /* could be 1 letter devicename, don't go scanning random memory */
       if (*(src+3) != '\0') 
       {
-        /* DBCS: todo */
+#if defined(DBCS)
+        s = dbcs_lastdirsep(nlsdbcs, src+3);
+#else
         s = fstrchr(src+3, '\\'); /* ?is there \ or / other than immediately after drive: */
         if (s == NULL) s = fstrchr(src+3, '/');
+#endif
       }
       else
       {
@@ -369,9 +391,12 @@ COUNT truename(const char FAR * src, char * dest, COUNT mode)
         if (s == NULL) goto invalid_path;
         if (s != src+6) goto invalid_path;
         if (fmemcmp(src+3, "DEV", 3) != 0) goto invalid_path;
-        /* DBCS: todo */
+#if defined(DBCS)
+        s = dbcs_lastdirsep(nlsdbcs, src+7);
+#else
         s = fstrchr(src+7, '\\');
         if (s == NULL) s = fstrchr(src+7, '/');
+#endif
         if (s != NULL) goto invalid_path;
       }
   
@@ -527,7 +552,7 @@ invalid_path:
     /* remove trailing separator */
 #if defined(DBCS)
     pprev = dbcs_Prev(nlsdbcs, dest, p);
-    if (*pprev == '\\') p--;
+    if (*pprev == '\\') p = pprev;
 #else
     if (p[-1] == '\\') p--;
 #endif
