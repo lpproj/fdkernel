@@ -1369,6 +1369,9 @@ struct dhdr FAR *IsDevice(const char FAR * fname)
 {
   struct dhdr FAR *dhp;
   const char FAR *froot = get_root(fname);
+#if defined(DBCS)
+  struct nlsDBCS FAR *nlsdbcs;
+#endif
   int i;
 
 /* /// BUG!!! This is absolutely wrong.  A filename of "NUL.LST" must be
@@ -1399,6 +1402,9 @@ struct dhdr FAR *IsDevice(const char FAR * fname)
     return NULL;
   }
 
+#if defined(DBCS)
+  nlsdbcs = DosGetDBCS();
+#endif
   /* cycle through all device headers checking for match */
   for (dhp = (struct dhdr FAR *)&nul_dev; dhp != (struct dhdr FAR *)-1;
        dhp = dhp->dh_next)
@@ -1406,8 +1412,14 @@ struct dhdr FAR *IsDevice(const char FAR * fname)
     if (!(dhp->dh_attr & ATTR_CHAR))  /* if this is block device, skip */
       continue;
 
+#if defined(DBCS)
+    for (i = 0; i < FNAME_SIZE;)
+    {
+      int n = dbcs_Mblen(nlsdbcs, froot + i);
+#else
     for (i = 0; i < FNAME_SIZE; i++)
     {
+#endif
       unsigned char c1 = (unsigned char)froot[i];
       /* ignore extensions and handle filenames shorter than FNAME_SIZE */
       if (c1 == '.' || c1 == '\0')
@@ -1421,8 +1433,26 @@ struct dhdr FAR *IsDevice(const char FAR * fname)
         }
         break;
       }
+#if defined(DBCS)
+      if (n >= 2)
+      {
+        if (c1 != dhp->dh_name[i])
+          break;
+        ++i;
+        if (i < FNAME_SIZE && (unsigned char)froot[i] != dhp->dh_name[i])
+          break;
+      }
+      else
+      {
+        if (DosUpFChar(c1) != DosUpFChar(dhp->dh_name[i]))
+          break;
+      }
+
+      ++i;
+#else
       if (DosUpFChar(c1) != DosUpFChar(dhp->dh_name[i]))
         break;
+#endif
     }
 
     /* if found a match then return device header */

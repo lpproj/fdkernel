@@ -277,20 +277,18 @@ STATIC const char _DirChars[] = "\"[]:|<>+=;,";
 }
 
 #if defined(DBCS)
-STATIC char FAR *dbcs_lastdirsep(CONST struct nlsDBCS FAR *nlsdbcs, CONST char FAR *str)
+STATIC char FAR *dbcs_firstdirsep(CONST struct nlsDBCS FAR *nlsdbcs, CONST char FAR *str)
 {
-  char FAR *p = NULL;
-  char c;
-
-  while((c = *str) != '\0')
+  while(1)
   {
+    char c = *str;
+    if (c == '\0')
+      break;
     if (c == '/' || c == '\\')
-    {
-      p = (char FAR *)str;
-    }
+      return (char FAR *)str;
     str += dbcs_Mblen(nlsdbcs, str);
   }
-  return p;
+  return NULL;
 }
 #endif
 
@@ -367,7 +365,7 @@ COUNT truename(const char FAR * src, char * dest, COUNT mode)
       if (*(src+3) != '\0') 
       {
 #if defined(DBCS)
-        s = dbcs_lastdirsep(nlsdbcs, src+3);
+        s = dbcs_firstdirsep(nlsdbcs, src + 2 + dbcs_Mblen(nlsdbcs, src + 2));
 #else
         s = fstrchr(src+3, '\\'); /* ?is there \ or / other than immediately after drive: */
         if (s == NULL) s = fstrchr(src+3, '/');
@@ -392,7 +390,7 @@ COUNT truename(const char FAR * src, char * dest, COUNT mode)
         if (s != src+6) goto invalid_path;
         if (fmemcmp(src+3, "DEV", 3) != 0) goto invalid_path;
 #if defined(DBCS)
-        s = dbcs_lastdirsep(nlsdbcs, src+7);
+        s = dbcs_firstdirsep(nlsdbcs, src + 6 + dbcs_Mblen(nlsdbcs, src + 6));
 #else
         s = fstrchr(src+7, '\\');
         if (s == NULL) s = fstrchr(src+7, '/');
